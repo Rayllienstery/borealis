@@ -32,6 +32,7 @@ const std::string hintXML = R"xml(
         width="auto"
         height="auto"
         axis="row"
+        alignItems="center"
         paddingTop="4"
         paddingBottom="4"
         paddingLeft="16"
@@ -44,6 +45,14 @@ const std::string hintXML = R"xml(
                 fontSize="25.5"/>
 
             <brls:Label
+                id="glyph"
+                width="auto"
+                height="auto"
+                fontSize="25.5"
+                marginLeft="8"
+                visibility="gone"/>
+
+            <brls:Label
                 id="hint"
                 width="auto"
                 height="auto"
@@ -53,6 +62,39 @@ const std::string hintXML = R"xml(
     </brls:Box>
 )xml";
 
+static bool isPrivateUseCodepoint(uint32_t cp)
+{
+    return (cp >= 0xE000 && cp <= 0xF8FF) || (cp >= 0xF0000 && cp <= 0xFFFFD) || (cp >= 0x100000 && cp <= 0x10FFFD);
+}
+
+static size_t utf8CodepointLength(unsigned char lead)
+{
+    if (lead < 0x80)
+        return 1;
+    if ((lead >> 5) == 0x6)
+        return 2;
+    if ((lead >> 4) == 0xE)
+        return 3;
+    if ((lead >> 3) == 0x1E)
+        return 4;
+    return 1;
+}
+
+static uint32_t utf8DecodeAt(const std::string& text, size_t index, size_t* consumed)
+{
+    const auto* bytes = reinterpret_cast<const unsigned char*>(text.data() + index);
+    const size_t len  = utf8CodepointLength(bytes[0]);
+    if (consumed)
+        *consumed = len;
+    if (len == 1)
+        return bytes[0];
+    if (len == 2)
+        return ((bytes[0] & 0x1F) << 6) | (bytes[1] & 0x3F);
+    if (len == 3)
+        return ((bytes[0] & 0x0F) << 12) | ((bytes[1] & 0x3F) << 6) | (bytes[2] & 0x3F);
+    return ((bytes[0] & 0x07) << 18) | ((bytes[1] & 0x3F) << 12) | ((bytes[2] & 0x3F) << 6) | (bytes[3] & 0x3F);
+}
+
 Hint::Hint(std::shared_ptr<Action> action, bool allowAButtonTouch)
     : Box(Axis::ROW)
       , action(action)
@@ -61,7 +103,30 @@ Hint::Hint(std::shared_ptr<Action> action, bool allowAButtonTouch)
     this->setFocusable(false);
 
     icon->setText(getKeyIcon(static_cast<ControllerButton>(action->getButton())));
-    hint->setText(action->getHintText());
+
+    // Leading Material/PUA glyph is drawn in its own label at the button-icon
+    // size so it stays vertically centered; remaining text stays in `hint`.
+    std::string hintText = action->getHintText();
+    if (!hintText.empty())
+    {
+        size_t consumed = 0;
+        const uint32_t cp = utf8DecodeAt(hintText, 0, &consumed);
+        if (isPrivateUseCodepoint(cp))
+        {
+            glyph->setText(hintText.substr(0, consumed));
+            glyph->setVisibility(Visibility::VISIBLE);
+            hintText = hintText.substr(consumed);
+            while (!hintText.empty() && (hintText[0] == ' ' || hintText[0] == '\t'))
+                hintText.erase(hintText.begin());
+        }
+    }
+    hint->setText(hintText);
+    if (hintText.empty())
+        hint->setVisibility(Visibility::GONE);
+
+    icon->setVerticalAlign(VerticalAlign::CENTER);
+    glyph->setVerticalAlign(VerticalAlign::CENTER);
+    hint->setVerticalAlign(VerticalAlign::CENTER);
 
     if ((action->getButton() != BUTTON_A || allowAButtonTouch) && action->isAvailable() && !Application::isInputBlocks())
     {

@@ -35,6 +35,7 @@ class Hint : public Box
     std::shared_ptr<Action> action;
 
     BRLS_BIND(Label, icon, "icon");
+    BRLS_BIND(Label, glyph, "glyph");
     BRLS_BIND(Label, hint, "hint");
 };
 
